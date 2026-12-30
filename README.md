@@ -25,6 +25,9 @@ Rust and Bevy 0.16. Four acts, 33 missions, 86 choices, six endings.
     python3 tools/art.py height in.png map_09_otrar       # optional: white = high ground
 A new map also needs an entry under `MAPS` in `story.json` (walls, water, hills), and the mission pointed at it.
 
+## Animation
+There are no drawn animation frames. `tools/rig.py` cuts the horse painting into jointed pieces and `core/src/anim.rs` moves them: gallop, rider, wolves, and poses for people (idle, walk, strike, hit, fall). Rerun `tools/rig.py` and `tools/art.py` if the horse art changes; the joint positions are written for that 251x235 picture.
+
 ## Readings of the script
 - Family Trust starts at Act 3 Mission 9, so the earlier choice about Jamukha's betrayers is remembered as a flag and returns as a line at that feast.
 - Jamukha has a third option, to spare him, from the character guide (1.11).

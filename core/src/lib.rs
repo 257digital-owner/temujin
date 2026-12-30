@@ -1,4 +1,5 @@
 //! Temujin: Wolf of the Steppe. The whole game except the window: feed it input, read back the draw list and sounds.
+mod anim;
 pub mod cine; pub mod draw; pub mod json; pub mod scene; pub mod state;
 use draw::*; use json::J; use scene::{Ctl, Ev, Scene}; use state::*;
 use std::collections::VecDeque;
@@ -96,7 +97,7 @@ impl Game {
 
     // ---------- one frame ----------
     pub fn frame(&mut self, i: &Input) {
-        let dt = i.dt.min(0.05); self.t += dt; self.cardt += dt; self.sht += dt; (self.w, self.h) = (i.w.max(200.), i.h.max(200.)); self.u = (self.w.min(self.h) / 400.).clamp(0.85, 1.45); self.fade = (self.fade - dt * 1.7).max(0.); self.toast.1 -= dt; self.tapped = false;
+        let dt = i.dt.min(0.05); self.t += dt; self.d.clock = self.t; self.cardt += dt; self.sht += dt; (self.w, self.h) = (i.w.max(200.), i.h.max(200.)); self.u = (self.w.min(self.h) / 400.).clamp(0.85, 1.45); self.fade = (self.fade - dt * 1.7).max(0.); self.toast.1 -= dt; self.tapped = false;
         let playing = self.scr == Scr::Play && self.mode == Mode::Do && !self.paused && self.confirm.is_none();
         let mut tap: Option<(f32, f32)> = None;
         for t in &i.touches { match t.phase {

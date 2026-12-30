@@ -33,9 +33,9 @@ impl Assets {
         if !l.is_empty() { out.push(l) } out
     }
 }
-pub struct Draw { pub a: Assets, pub cmds: Vec<Cmd>, white: usize }
+pub struct Draw { pub a: Assets, pub cmds: Vec<Cmd>, white: usize, pub clock: f32 }
 impl Draw {
-    pub fn new(a: Assets) -> Draw { let white = a.id("fx/white").unwrap_or(0); Draw { a, cmds: vec![], white } }
+    pub fn new(a: Assets) -> Draw { let white = a.id("fx/white").unwrap_or(0); Draw { a, cmds: vec![], white, clock: 0. } }
     pub fn rect(&mut self, x: f32, y: f32, w: f32, h: f32, col: Col) { self.cmds.push(Cmd::Img { id: self.white, src: [2., 2., 4., 4.], x: x + w / 2., y: y + h / 2., w, h, rot: 0., flip: false, col }) }
     pub fn line(&mut self, a: (f32, f32), b: (f32, f32), t: f32, col: Col) { let (dx, dy) = (b.0 - a.0, b.1 - a.1); self.cmds.push(Cmd::Img { id: self.white, src: [2., 2., 4., 4.], x: (a.0 + b.0) / 2., y: (a.1 + b.1) / 2., w: dx.hypot(dy), h: t, rot: dy.atan2(dx), flip: false, col }) }
     pub fn frame(&mut self, x: f32, y: f32, w: f32, h: f32, t: f32, c: Col) { self.rect(x, y, w, t, c); self.rect(x, y + h - t, w, t, c); self.rect(x, y + t, t, h - 2. * t, c); self.rect(x + w - t, y + t, t, h - 2. * t, c) }
@@ -62,14 +62,6 @@ impl Draw {
             let (cw, ch) = (iw / 4., ih / 2.); let row = if step > 0. && stride > 0. { 1 } else { 0 }; let f0 = f[dir]; let f = f[row * 4 + dir]; let s = tall / (f0.b - f0.t); let bottom = f.b - (f.b - f.t) * cut + if cut > 0. { 0. } else { 3. }; let top = (f.t - 3.).max(0.);
             let bottom = bottom.min(ch); self.cmds.push(Cmd::Img { id, src: [dir as f32 * cw, row as f32 * ch + top, cw, bottom - top], x: x + (cw / 2. - f.hx) * s, y: y - bob + ((top + bottom) / 2. - f.b) * s, w: cw * s, h: (bottom - top) * s, rot: 0., flip: false, col })
         } else { let s = tall / ih; let h = ih * (1. - cut); self.cmds.push(Cmd::Img { id, src: [0., 0., iw, h], x, y: y - bob + (h / 2. - ih) * s, w: iw * s, h: h * s, rot: if step > 0. { stride * 0.035 } else { 0. }, flip: dir == 1, col }) }
-    }
-    pub fn horse(&mut self, x: f32, y: f32, tall: f32, right: bool, step: f32, col: Col) {
-        if let Some(id) = self.a.id("sprites/props_horses") { let (iw, ih) = (self.a.images[id].w, self.a.images[id].h); let s = tall / ih; let g = (step * 7.).sin(); let up = if step > 0. { g.abs() * tall * 0.05 } else { 0. };
-            self.cmds.push(Cmd::Img { id, src: [0., 0., iw, ih], x, y: y - tall / 2. - up, w: iw * s, h: tall, rot: if step > 0. { g * 0.045 } else { 0. }, flip: !right, col }) }
-    }
-    pub fn rider(&mut self, sheet: &str, x: f32, y: f32, tall: f32, right: bool, step: f32, col: Col) {
-        let ht = tall * 1.12; let up = if step > 0. { (step * 7.).sin().abs() * ht * 0.05 } else { 0. }; self.horse(x, y, ht, right, step, col);
-        self.person(sheet, x + if right { -tall * 0.16 } else { tall * 0.16 }, y - ht * 0.40 - up, tall * 0.92, if right { 2 } else { 1 }, 0., 0.30, col)
     }
     /// Head and shoulders, cropped straight from the front view of the sheet.
     pub fn bust(&mut self, sheet: &str, cx: f32, cy: f32, size: f32, col: Col) {

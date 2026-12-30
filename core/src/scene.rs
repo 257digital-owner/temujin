@@ -7,7 +7,7 @@ const CELL: f32 = 24.;
 #[derive(Clone, Default)]
 pub struct Ent {
     pub name: String, pub sheet: String, pub x: f32, pub y: f32, pub dir: usize, pub step: f32, pub right: bool, pub hp: i32, pub max: i32, sp: f32, pub foe: bool, pub beast: bool, pub ride: bool, pub horse: bool,
-    pub follow: bool, ally: bool, size: f32, col: Col, cd: f32, wind: f32, flash: f32, pub dead: f32, route: Vec<P>, ri: usize, alert: f32, way: P, wt: f32, face: P, flee: bool, boss: bool,
+    pub follow: bool, ally: bool, size: f32, col: Col, cd: f32, wind: f32, flash: f32, pub dead: f32, route: Vec<P>, ri: usize, alert: f32, way: P, wt: f32, face: P, flee: bool, boss: bool, atk: f32,
 }
 #[derive(Clone, Copy, Default)] pub struct Ctl { pub mx: f32, pub my: f32, pub act: bool }
 struct Fx { k: u8, x: f32, y: f32, vx: f32, vy: f32, t: f32, life: f32, tgt: usize }
@@ -16,7 +16,7 @@ pub enum Ev { Snd(&'static str), Caught, Fell, Done }
 struct Goal { j: &'static J, kind: &'static str, pts: Vec<P>, i: usize, t: f32, hold: f32, spawn: f32, fails: u32, start: P, r: f32, mark: usize }
 pub struct Scene {
     pub w: f32, pub h: f32, map: &'static J, key: String, bio: String, pub time: String, fx: String, blocks: Vec<(f32, f32, f32)>, walls: Vec<[f32; 4]>, water: Vec<Vec<P>>, zone: [f32; 4], grid: Vec<bool>, gw: usize, gh: usize,
-    pub me: Ent, pub ents: Vec<Ent>, fxs: Vec<Fx>, hide: Vec<(f32, f32, f32)>, fires: Vec<P>, embers: Vec<P>, goal: Option<Goal>, pub bow: bool, slow: bool, mounted: bool, hurt: f32, calm_t: f32, pub t: f32, cam: P, zoom: f32, seed: u32, act: usize,
+    pub me: Ent, pub ents: Vec<Ent>, fxs: Vec<Fx>, hide: Vec<(f32, f32, f32)>, fires: Vec<P>, embers: Vec<P>, goal: Option<Goal>, pub bow: bool, slow: bool, mounted: bool, hurt: f32, calm_t: f32, seen: f32, pub t: f32, cam: P, zoom: f32, seed: u32, act: usize,
     pub hint: Option<&'static str>, boy: bool, shake: f32, glints: Vec<P>, motes: Vec<(f32, f32, f32)>,
     hills: Vec<[f32; 5]>, field: Vec<Vec<f32>>, pub high: bool,
 }
@@ -25,7 +25,7 @@ impl Scene {
     pub fn new(story: &'static J, m: &'static J, tale: &Tale, hero_sheet: &str) -> Scene {
         let key = m.g("map").s(); let act = m.g("id").s().chars().next().and_then(|c| c.to_digit(10)).unwrap_or(1) as usize;
         let mut s = Scene { w: 1800., h: 1200., map: story.g("MAPS").g(key), key: key.into(), bio: String::new(), time: String::new(), fx: String::new(), blocks: vec![], walls: vec![], water: vec![], zone: [0.; 4], grid: vec![], gw: 0, gh: 0,
-            me: Ent { name: "me".into(), sheet: hero_sheet.into(), hp: 6, max: 6, size: 1., face: (1., 0.), right: true, ..Default::default() }, ents: vec![], fxs: vec![], hide: vec![], fires: vec![], embers: vec![], goal: None, bow: m.g("bow").on(), slow: m.g("slow").on(), mounted: false, hurt: 0., calm_t: 0., t: 0., cam: (0., 0.), zoom: 0., seed: 77, act, hint: None, boy: m.g("hero").s() == "boy", shake: 0., glints: vec![], motes: vec![], hills: vec![], field: vec![], high: false };
+            me: Ent { name: "me".into(), sheet: hero_sheet.into(), hp: 6, max: 6, size: 1., face: (1., 0.), right: true, ..Default::default() }, ents: vec![], fxs: vec![], hide: vec![], fires: vec![], embers: vec![], goal: None, bow: m.g("bow").on(), slow: m.g("slow").on(), mounted: false, hurt: 0., calm_t: 0., seen: -1., t: 0., cam: (0., 0.), zoom: 0., seed: 77, act, hint: None, boy: m.g("hero").s() == "boy", shake: 0., glints: vec![], motes: vec![], hills: vec![], field: vec![], high: false };
         s.set_map(story, key, m.g("zone")); if m.has("time") { s.time = m.g("time").s().into() } if m.has("fx") { s.fx = m.g("fx").s().into() }
         let p = s.pt(m.g("start")); (s.me.x, s.me.y) = p; s.unstick_me(); s.cam = p; s.npcs(story, m.g("npc")); for p in m.g("props").a() { if p.i(0).s() == "fire" { let q = s.pc(p.i(1).f(), p.i(2).f()); s.fires.push(q) } } let _ = tale; s
     }
@@ -134,22 +134,22 @@ impl Scene {
         // ---- the player
         let l = c.mx.hypot(c.my); let mut sp = if self.mounted { 330. } else if self.slow { 112. } else { 205. }; if self.wet((self.me.x, self.me.y)) { sp *= 0.6 }
         if l > 0.12 { sp *= self.grade((self.me.x, self.me.y), (c.mx / l, c.my / l)); let k = l.min(1.) / l; let q = self.settle((self.me.x + c.mx * k * sp * dt, self.me.y + c.my * k * sp * dt)); (self.me.x, self.me.y) = q; self.me.face = (c.mx / l, c.my / l); self.me.step += dt; if c.mx.abs() > 0.2 * l { self.me.right = c.mx > 0. } self.me.dir = dir(c.mx, c.my) } else { self.me.step = 0. }
-        self.me.ride = self.mounted; self.me.cd -= dt; self.me.flash -= dt; if self.calm_t > 3.5 && self.me.hp < self.me.max { self.me.hp += 1; self.calm_t = 2.2 }
+        self.me.ride = self.mounted; self.me.cd -= dt; self.me.flash -= dt; tick(&mut self.me, dt); if self.calm_t > 3.5 && self.me.hp < self.me.max { self.me.hp += 1; self.calm_t = 2.2 }
         let me = (self.me.x, self.me.y);
         // ---- strike: blade when close, bow when far
         let foes: Vec<usize> = (0..self.ents.len()).filter(|&i| self.ents[i].foe && self.ents[i].dead == 0.).collect(); let near = foes.iter().copied().min_by(|&a, &b| d2(me, (self.ents[a].x, self.ents[a].y)).total_cmp(&d2(me, (self.ents[b].x, self.ents[b].y))));
         let stealth = self.goal.as_ref().map_or(false, |g| g.j.g("stealth").on());
         if c.act && self.me.cd <= 0. && !stealth { if let Some(n) = near { let q = (self.ents[n].x, self.ents[n].y); let d = d2(me, q); let u = ((q.0 - me.0) / d.max(1.), (q.1 - me.1) / d.max(1.));
-            if d < 108. { self.me.cd = 0.34; self.me.face = u; self.me.dir = dir(u.0, u.1); self.me.right = u.0 > 0.; out.push(Ev::Snd("swing")); self.fxs.push(Fx { k: 1, x: me.0 + u.0 * 44., y: me.1 - 44. + u.1 * 40., vx: u.0, vy: u.1, t: 0., life: 0.2, tgt: 0 });
+            if d < 108. { self.me.cd = 0.34; self.me.atk = 0.001; self.me.face = u; self.me.dir = dir(u.0, u.1); self.me.right = u.0 > 0.; out.push(Ev::Snd("swing")); self.fxs.push(Fx { k: 1, x: me.0 + u.0 * 44., y: me.1 - 44. + u.1 * 40., vx: u.0, vy: u.1, t: 0., life: 0.2, tgt: 0 });
                 for &i in &foes { let e = &self.ents[i]; let r = d2(me, (e.x, e.y)); if r < 116. && ((e.x - me.0) * u.0 + (e.y - me.1) * u.1) > r * 0.25 { self.wound(i, 1, u, &mut out) } } }
-            else if self.bow && d < 620. { self.me.cd = 0.55; self.me.face = u; self.me.dir = dir(u.0, u.1); self.me.right = u.0 > 0.; out.push(Ev::Snd("bow")); self.fxs.push(Fx { k: 0, x: me.0 + u.0 * 26., y: me.1 - 46., vx: u.0 * 780., vy: u.1 * 780., t: 0., life: 1., tgt: n }) } } }
+            else if self.bow && d < 620. { self.me.cd = 0.55; self.me.atk = 0.001; self.me.face = u; self.me.dir = dir(u.0, u.1); self.me.right = u.0 > 0.; out.push(Ev::Snd("bow")); self.fxs.push(Fx { k: 0, x: me.0 + u.0 * 26., y: me.1 - 46., vx: u.0 * 780., vy: u.1 * 780., t: 0., life: 1., tgt: n }) } } }
         // ---- arrows and sparks
         let mut hits = vec![]; for f in &mut self.fxs { f.t += dt; if f.k == 0 { if let Some(e) = self.ents.get(f.tgt).filter(|e| e.foe && e.dead == 0.) { let (dx, dy) = (e.x - f.x, e.y - 40. - f.y); let d = dx.hypot(dy).max(1.); f.vx = dx / d * 780.; f.vy = dy / d * 780.; if d < 26. { hits.push((f.tgt, (dx / d, dy / d))); f.t = 9. } } } if f.k != 1 { f.x += f.vx * dt; f.y += f.vy * dt } if f.k == 2 { f.vy += 420. * dt } }
         self.fxs.retain(|f| f.t < f.life); let my = self.height(me); self.high = my > 0.42; for (i, u) in hits { let n = if my > self.height((self.ents[i].x, self.ents[i].y)) + 0.22 { 2 } else { 1 }; self.wound(i, n, u, &mut out) }
         // ---- everyone else
         let fails = self.fails() as f32; let hidden = self.hidden(); let mut caught = false; let attackers = foes.iter().filter(|&&i| self.ents[i].wind > 0.).count();
         for i in 0..self.ents.len() {
-            let mut e = std::mem::take(&mut self.ents[i]); let at = (e.x, e.y); e.cd -= dt; e.flash -= dt; let mut go: Option<(P, f32)> = None;
+            let mut e = std::mem::take(&mut self.ents[i]); let at = (e.x, e.y); e.cd -= dt; e.flash -= dt; tick(&mut e, dt); let mut go: Option<(P, f32)> = None;
             if e.dead > 0. { e.dead += dt; self.ents[i] = e; continue }
             if e.foe { let d = d2(at, me);
                 if !e.route.is_empty() { // a guard on his round, with eyes
@@ -159,11 +159,11 @@ impl Scene {
                 else if d < 640. || self.goal.as_ref().map_or(false, |g| g.kind != "reach") {
                     // the closest friend may draw a foe away from the player
                     let mut tgt = me; let mut td = d; for o in &self.ents { if o.ally && o.dead == 0. { let q = d2(at, (o.x, o.y)); if q < td * 0.7 { td = q; tgt = (o.x, o.y) } } }
-                    if e.wind > 0. { e.wind -= dt; if e.wind <= 0. { e.cd = 1.3; if td < 92. { if tgt == me { if self.hurt <= 0. { self.me.hp -= 1; self.hurt = 0.8; self.me.flash = 0.25; self.calm_t = 0.; self.shake = 0.6; out.push(Ev::Snd("hurt")) } } } } }
+                    if e.wind > 0. { e.wind -= dt; if e.wind <= 0. { e.cd = 1.3; e.atk = 0.001; if td < 92. { if tgt == me { if self.hurt <= 0. { self.me.hp -= 1; self.hurt = 0.8; self.me.flash = 0.25; self.calm_t = 0.; self.shake = 0.6; out.push(Ev::Snd("hurt")) } } } } }
                     else if td < 70. { if e.cd <= 0. && attackers < 2 { e.wind = 0.55 } e.face = ((tgt.0 - at.0) / td.max(1.), (tgt.1 - at.1) / td.max(1.)) }
                     else { let a = i as f32 * 2.4; go = Some(((tgt.0 + a.cos() * 40., tgt.1 + a.sin() * 26.), e.sp * if td > 420. { 0.8 } else { 1. })) } } }
             else if e.flee { if let Some(g) = &self.goal { let n = g.pts.len().max(1); let to = g.pts[e.ri % n]; if d2(at, to) < 30. { e.ri += 1 } let tire = (1. - (g.t - 9.).max(0.) * 0.05).max(0.5); let v = if d2(at, me) > 420. { e.sp * 0.72 } else { e.sp }; go = Some((to, v * tire)) } }
-            else if e.ally && !foes.is_empty() { if let Some(&n) = foes.iter().min_by(|&&a, &&b| d2(at, (self.ents[a].x, self.ents[a].y)).total_cmp(&d2(at, (self.ents[b].x, self.ents[b].y)))) { let q = (self.ents[n].x, self.ents[n].y); let d = d2(at, q); if d < 78. { e.face = ((q.0 - at.0) / d.max(1.), (q.1 - at.1) / d.max(1.)); if e.cd <= 0. { e.cd = 1.5; let u = e.face; self.fxs.push(Fx { k: 1, x: at.0 + u.0 * 42., y: at.1 - 44. + u.1 * 40., vx: u.0, vy: u.1, t: 0., life: 0.2, tgt: 0 }); if self.ents[n].dead == 0. && self.ents[n].hp > 0 { self.wound(n, 1, u, &mut out) } } } else { go = Some((q, 165.)) } } }
+            else if e.ally && !foes.is_empty() { if let Some(&n) = foes.iter().min_by(|&&a, &&b| d2(at, (self.ents[a].x, self.ents[a].y)).total_cmp(&d2(at, (self.ents[b].x, self.ents[b].y)))) { let q = (self.ents[n].x, self.ents[n].y); let d = d2(at, q); if d < 78. { e.face = ((q.0 - at.0) / d.max(1.), (q.1 - at.1) / d.max(1.)); if e.cd <= 0. { e.cd = 1.5; e.atk = 0.001; let u = e.face; self.fxs.push(Fx { k: 1, x: at.0 + u.0 * 42., y: at.1 - 44. + u.1 * 40., vx: u.0, vy: u.1, t: 0., life: 0.2, tgt: 0 }); if self.ents[n].dead == 0. && self.ents[n].hp > 0 { self.wound(n, 1, u, &mut out) } } } else { go = Some((q, 165.)) } } }
             else if e.follow { let d = d2(at, me); let k = 78. + (i % 3) as f32 * 26.; if d > k { go = Some((me, if d > 260. { sp.max(210.) * 1.12 } else { sp.max(150.) * 0.96 })) } if d > 1100. { let q = self.free((me.0 - 60., me.1 + 30.)); (e.x, e.y) = q } }
             if let Some((to, v)) = go { e.wt -= if e.route.is_empty() { dt } else { 0. }; if e.wt <= 0. || d2(at, e.way) < 14. || !e.route.is_empty() { e.way = self.way(at, to); if e.route.is_empty() { e.wt = 0.3 } } let (dx, dy) = (e.way.0 - at.0, e.way.1 - at.1); let d = dx.hypot(dy).max(1.); let v = v * if e.flee { 1. } else { self.grade(at, (dx / d, dy / d)) }; let mv = (v * dt).min(d); let q = self.settle((at.0 + dx / d * mv, at.1 + dy / d * mv)); (e.x, e.y) = q; e.face = (dx / d, dy / d); e.step += dt } else { e.step = 0. }
             if e.face.0.abs() > 0.15 { e.right = e.face.0 > 0. } e.dir = dir(e.face.0, e.face.1); self.ents[i] = e
@@ -196,7 +196,7 @@ impl Scene {
         let want = if w < h { 540. } else { 760. }; let z = (w.min(h) / want).max(w / self.w).max(h / self.h); self.zoom = z; let look = if calm { (0., 0.) } else { (self.me.face.0 * 46., self.me.face.1 * 34.) };
         let tx = (self.me.x + look.0).clamp(w / z / 2., (self.w - w / z / 2.).max(w / z / 2.)); let low = (self.h - h / z / 2. + pad / z).max(h / z / 2.); let ty = (self.me.y - 36. + look.1 + pad * 0.62 / z).clamp(h / z / 2., low); let k = 1. - (-dt * 5.).exp(); self.cam.0 += (tx - self.cam.0) * k; self.cam.1 += (ty - self.cam.1) * k;
         self.cam.0 = self.cam.0.clamp(w / z / 2., (self.w - w / z / 2.).max(w / z / 2.)); self.cam.1 = self.cam.1.clamp(h / z / 2., (self.h - h / z / 2. + h * 0.3 / z).max(h / z / 2.)); let sh = if calm { 0. } else { self.shake * 7. }; let (ox, oy) = (w / 2. - self.cam.0 * z + (self.t * 61.).sin() * sh, h / 2. - self.cam.1 * z + (self.t * 47.).cos() * sh);
-        let s = |p: P| (ox + p.0 * z, oy + p.1 * z); let vis = |p: P, m: f32| { let q = s(p); q.0 > -m * z && q.1 > -m * z && q.0 < w + m * z && q.1 < h + m * z }; let t = self.t;
+        let moving = self.t != self.seen; self.seen = self.t; let s = |p: P| (ox + p.0 * z, oy + p.1 * z); let vis = |p: P, m: f32| { let q = s(p); q.0 > -m * z && q.1 > -m * z && q.0 < w + m * z && q.1 < h + m * z }; let t = self.t;
         d.rect(0., 0., w, h, rgb(0x20180f, 1.)); d.img(&format!("maps/{}", self.key), ox + self.w * z / 2., oy + self.h * z / 2., self.w * z, self.h * z, 0., [1.; 4]);
         // light moving on the water
         for (i, g) in self.glints.iter().enumerate() { if vis(*g, 20.) { let a = ((t * 1.3 + i as f32 * 1.7).sin() * 0.5 + 0.5).powi(3); let q = s((g.0 + (t * 0.8 + i as f32).sin() * 9., g.1)); d.img("fx/soft", q.0, q.1, 30. * z, 5. * z, -0.12, [1.5, 1.7, 1.9, a * 0.7]) } }
@@ -229,18 +229,27 @@ impl Scene {
             It::Reed(a) => d.img("fx/reeds", q.0, q.1 - 38. * z, 82. * z, 89. * z, if calm { 0. } else { (t * 1.4 + a).sin() * 0.06 }, [1., 1., 1., if hid { 0.8 } else { 1. }]),
             It::Fire => d.fire(q.0, q.1, 58. * z, t + p.0),
             It::Item(k) => { let b = (t * 2.6 + p.0).sin() * 5.; d.img("fx/soft", q.0, q.1, 130. * z, 64. * z, 0., [1.8, 1.35, 0.5, 0.42]); d.img("fx/soft", q.0, q.1, 52. * z, 20. * z, 0., [0., 0., 0., 0.5]); if k == "fire" { d.img("props/item_fire", q.0, q.1 - 16. * z, 58. * z, 58. * z, 0., [1.; 4]) } else { d.img(&format!("props/item_{k}"), q.0, q.1 - (36. + b) * z, 58. * z, 58. * z, 0., [1.; 4]) } }
-            It::Me => { let c = if self.me.flash > 0. { [1.9, 0.7, 0.6, 1.] } else { [1., 1., 1., if hid { 0.72 } else { 1. }] }; d.img("fx/ring", q.0, q.1 - 1. * z, 72. * z, 34. * z, 0., glow(rgb(FELT, 0.55), 1.1)); body(d, &self.me, q, z, if self.boy { 92. } else { 106. }, c, t);
+            It::Me => { let c = if self.me.flash > 0. { [1.9, 0.7, 0.6, 1.] } else { [1., 1., 1., if hid { 0.72 } else { 1. }] }; d.img("fx/ring", q.0, q.1 - 1. * z, 72. * z, 34. * z, 0., glow(rgb(FELT, 0.55), 1.1)); body(d, &self.me, q, z, if self.boy { 92. } else { 106. }, c, moving);
                 if self.slow && self.me.sheet == "hero_temujin_boy" { d.rect(q.0 - 27. * z, q.1 - 52. * z, 54. * z, 11. * z, rgb(WOOD, 1.)); d.rect(q.0 - 25. * z, q.1 - 50. * z, 50. * z, 6. * z, rgb(0x8f6a42, 1.)) } }
-            It::E(i) => { let e = &self.ents[i]; let a = if e.dead > 0. { (1. - e.dead / 0.7).max(0.) } else { 1. }; if a <= 0. { continue } let c = if e.flash > 0. { [2.3, 2.1, 1.9, a] } else { [1., 1., 1., a] };
+            It::E(i) => { let e = &self.ents[i]; let a = if e.dead > 0. { ((0.9 - e.dead) / 0.45).clamp(0., 1.) } else { 1. }; if a <= 0. { continue } let c = if e.flash > 0. { [2.3, 2.1, 1.9, a] } else { [1., 1., 1., a] };
                 if e.foe && !e.beast { d.img("fx/disc", q.0, q.1, 74. * z * e.size, 34. * z * e.size, 0., [e.col[0], e.col[1], e.col[2], 0.5 * a]); d.img("fx/ring", q.0, q.1, 82. * z * e.size, 38. * z * e.size, 0., [e.col[0] * 1.4, e.col[1] * 1.4, e.col[2] * 1.4, a]) }
                 if e.wind > 0. { let k = 1. - e.wind / 0.55; d.img("fx/disc", q.0, q.1, 170. * k * z, 82. * k * z, 0., [1.7, 0.3, 0.2, 0.4]) }
-                if e.horse { d.img("fx/soft", q.0, q.1, 130. * z, 44. * z, 0., [0., 0., 0., 0.5]); d.horse(q.0, q.1, 124. * z, false, 0., c) } else { body(d, e, q, z, 106. * e.size, c, t) }
+                if e.horse { d.img("fx/soft", q.0, q.1, 130. * z, 44. * z, 0., [0., 0., 0., 0.5]); d.horse(q.0, q.1, 124. * z, false, 0., c) } else { body(d, e, q, z, 106. * e.size, c, moving) }
                 let top = q.1 - (if e.ride { 172. } else if e.beast { 78. } else { 116. }) * e.size * z; if e.foe && e.dead == 0. && e.hp < e.max || e.boss && e.dead == 0. { let bw = 54. * z * e.size; d.rect(q.0 - bw / 2. - 1.5, top - 1.5, bw + 3., 7. * z.max(0.7) + 3., rgb(0x1a120c, 0.8)); d.rect(q.0 - bw / 2., top, bw * e.hp.max(0) as f32 / e.max as f32, 7. * z.max(0.7), glow(rgb(BLOOD, 1.), 1.35)) }
                 if e.alert > 0.05 && e.dead == 0. { let k = e.alert.min(1.); d.centred(1, 30. * z.max(0.8), q.0, top - 38. * z, if k > 0.6 { "!" } else { "?" }, [2., 1.2 - k * 0.8, 0.3, 1.]) }
                 if self.goal.as_ref().map_or(false, |g| g.kind == "escort" && g.i == 0 && g.mark == i) { d.img("fx/ring", q.0, q.1, 96. * z * pulse, 46. * z * pulse, 0., glow(rgb(GOLD, 1.), 1.5)) }
                 if !e.foe && !e.horse && !e.follow && e.dead == 0. && d2((e.x, e.y), me) < 260. && !e.name.is_empty() { let fs = (17. * z).max(13.); let nw = d.a.width(1, fs, &e.name); d.rect(q.0 - nw / 2. - 6., top - 6., nw + 12., fs * 1.3, rgb(0x1d1510, 0.62)); d.centred(1, fs, q.0, top - 6., &e.name, rgb(FELT, 1.)) } } } }
         for f in &self.fxs { let q = s((f.x, f.y)); let k = f.t / f.life; match f.k { 0 => { let a = f.vy.atan2(f.vx); for i in 1..4 { d.img("fx/soft", q.0 - a.cos() * 15. * i as f32 * z, q.1 - a.sin() * 15. * i as f32 * z, 18. * z, 10. * z, a, [1.6, 1.4, 1., 0.35 / i as f32]) } d.img("fx/arrow", q.0, q.1, 54. * z, 13.5 * z, a, [1.; 4]) } 1 => d.img("fx/slash", q.0, q.1, (84. + 40. * k) * z, (84. + 40. * k) * z, f.vy.atan2(f.vx), [2., 1.8, 1.3, 1. - k]), _ => d.img("fx/disc", q.0, q.1, 9. * z * (1. - k), 9. * z * (1. - k), 0., [2.4, 0.55 + (1. - k) * 0.6, 0.25, 1.]) } }
         // ---- light and weather
+        // the land is alive: smoke off the fires, birds overhead with their shadows, seed blowing on the wind
+        let clock = d.clock;
+        if !calm {
+            for f in self.fires.iter().chain(&self.embers) { if !vis(*f, 200.) { continue } for i in 0..6 { let a = (clock * 0.16 + i as f32 / 6. + f.0 * 0.01).fract(); let q = s((f.0 + a * a * 70. + (clock + i as f32 * 2.).sin() * 8. * a, f.1 - 40. - a * 190.)); let r = (20. + a * 62.) * z; d.img("fx/soft", q.0, q.1, r, r, 0., [0.42, 0.38, 0.36, 0.26 * (a * 3.1416).sin()]) } }
+            if self.time != "night" { for i in 0..5 { let f = i as f32; let x = (clock * 52. + f * 34.) % (self.w + 900.) - 300.; let y = 250. + (f - 2.).abs() * 30. + (clock * 0.7 + f).sin() * 14. + ((clock * 52.) / (self.w + 900.)).floor() % 4. * 190.; let flap = (clock * 6. + f * 1.3).sin() * 0.55;
+                let q = s((x, y)); let sh = s((x + 60., y + 150.)); d.img("fx/soft", sh.0, sh.1, 34. * z, 13. * z, 0., [0., 0., 0., 0.22]);
+                for side in [-1f32, 1.] { d.line(q, (q.0 + side * 13. * z, q.1 - 9. * flap * z), 2.6 * z, rgb(0x241a12, 0.85)) } } }
+            for i in 0..22 { let f = i as f32; let x = (f * 263. + clock * (38. + (f % 5.) * 11.)) % self.w; let y = (f * 397. + (clock * 1.3 + f).sin() * 26. + clock * 7.) % self.h; if !vis((x, y), 10.) { continue } let q = s((x, y)); d.img("fx/disc", q.0, q.1, 4.4 * z, 2.2 * z, (clock * 3. + f).sin(), [1., 0.95, 0.74, 0.55]) }
+        }
         let night = self.time == "night"; let lights: Vec<P> = self.fires.iter().chain(&self.embers).copied().collect();
         match self.time.as_str() { "dawn" => d.rect(0., 0., w, h, [1., 0.62, 0.36, 0.05]), "dusk" => d.rect(0., 0., w, h, [0.62, 0.20, 0.22, 0.07]), _ => {} }
         if night { let q = s((self.me.x, self.me.y - 40.)); let r = 1250. * z; let c = [0.02, 0.045, 0.16, 0.66]; d.img("fx/hole", q.0, q.1, r, r, 0., c); let (l, tp, rt, bt) = (q.0 - r / 2., q.1 - r / 2., q.0 + r / 2., q.1 + r / 2.); if tp > 0. { d.rect(0., 0., w, tp, c) } if bt < h { d.rect(0., bt, w, h - bt, c) } if l > 0. { d.rect(0., tp.max(0.), l, bt.min(h) - tp.max(0.), c) } if rt < w { d.rect(rt, tp.max(0.), w - rt, bt.min(h) - tp.max(0.), c) }
@@ -256,12 +265,22 @@ impl Scene {
         if let Some(tg) = self.target() { let dist = d2(me, tg); if dist > 190. { let n = self.way(me, tg); let a = (n.1 - me.1).atan2(n.0 - me.0); let r = 78. + (t * 4.).sin() * 5.; let q = s((me.0 + a.cos() * r, me.1 - 30. + a.sin() * r * 0.8)); d.img("fx/chevron", q.0 + 1.5, q.1 + 2.5, 31. * z.max(0.8), 31. * z.max(0.8), a, [0.1, 0.05, 0.02, 0.6]); d.img("fx/chevron", q.0, q.1, 29. * z.max(0.8), 29. * z.max(0.8), a, glow(rgb(GOLD, 1.), 1.5)) } } let _ = tale;
     }
 }
+fn tick(e: &mut Ent, dt: f32) { if e.atk > 0. { e.atk += dt; if e.atk > 0.24 { e.atk = 0. } } }
 fn night_time(t: &str) -> bool { t == "night" }
-fn body(d: &mut Draw, e: &Ent, q: P, z: f32, tall: f32, c: Col, _t: f32) {
-    let sh = [0., 0., 0., 0.55 * c[3]];
-    if e.beast { d.img("fx/soft", q.0, q.1, 118. * z, 34. * z, 0., sh); let k = if e.step > 0. { 1 + ((e.step * 7.) as usize) % 2 } else { 0 }; let p = format!("props/wolf{k}"); d.part(&p, [0., 0., 192., 128.], q.0, q.1 - 37. * z, 117. * z, 78. * z, !e.right, c) }
-    else if e.ride { d.img("fx/soft", q.0, q.1, 150. * z, 46. * z, 0., sh); d.rider(&e.sheet, q.0, q.1, tall * z, e.right, e.step, c) }
-    else { d.img("fx/soft", q.0, q.1, 80. * z, 30. * z, 0., sh); d.person(&e.sheet, q.0, q.1, tall * z, e.dir, e.step, 0., c) }
+fn body(d: &mut Draw, e: &Ent, q: P, z: f32, tall: f32, c: Col, moving: bool) {
+    let sh = [0., 0., 0., 0.55 * c[3]]; let step = if moving { e.step } else { 0. }; let side = if e.right { 1. } else { -1. };
+    let strike = (e.atk / 0.24).min(1.); let windup = if e.wind > 0. { 1. - e.wind / 0.55 } else { 0. }; let hit = (e.flash / 0.16).clamp(0., 1.); let fall = (e.dead / 0.34).min(1.);
+    if e.beast { d.img("fx/soft", q.0, q.1, 118. * z, 34. * z, 0., sh); let from = d.cmds.len(); d.wolf(q.0, q.1, z, e.right, step, windup, strike, c); if fall > 0. { d.pose(from, (q.0, q.1 - 20. * z), -side * 2.6 * fall, 1., 1., -side * 16. * fall * z, 8. * fall * z) } return }
+    d.img("fx/soft", q.0, q.1, if e.ride { 150. } else { 80. } * z, if e.ride { 46. } else { 30. } * z, 0., sh);
+    let from = d.cmds.len(); let t = d.clock + (e.name.len() as f32) * 1.7 + e.size * 9.;
+    if e.ride { d.rider(&e.sheet, q.0, q.1, tall * z, e.right, step, c) } else { d.person(&e.sheet, q.0, q.1, tall * z, e.dir, step, 0., c) }
+    let (mut rot, mut sx, mut sy, mut dx, mut dy) = (0., 1., 1., 0., 0.);
+    if !e.ride { if step > 0. { let a = (step * 5.2).cos(); rot = a * 0.045 + match e.dir { 1 => -0.07, 2 => 0.07, _ => 0. }; sy = 1. + 0.025 * a.abs(); sx = 1. - 0.02 * a.abs() } else { let a = (t * 2.3).sin(); sy = 1. + 0.018 * a; sx = 1. - 0.009 * a; rot = (t * 0.7).sin() * 0.012 } }
+    if windup > 0. { rot = -side * 0.2 * windup; sy = 1. - 0.06 * windup; dx = -e.face.0 * 8. * windup * z }
+    if strike > 0. { let a = (strike * 3.1416).sin(); rot = side * 0.3 * a; sx = 1. + 0.06 * a; dx = e.face.0 * 18. * a * z; dy = e.face.1 * 12. * a * z }
+    if hit > 0. && e.dead == 0. { rot = -side * 0.2 * hit; dx = -side * 7. * hit * z; sy = 1. - 0.08 * hit }
+    if fall > 0. { rot = -side * 1.5 * fall * fall; dy = -(fall * 3.14).sin() * 10. * z }
+    d.pose(from, q, rot, sx, sy, dx, dy);
 }
 fn dir(x: f32, y: f32) -> usize { if x.abs() > y.abs() * 0.8 { if x < 0. { 1 } else { 2 } } else if y < 0. { 3 } else { 0 } }
 fn seg(p: P, w: &[f32; 4]) -> (P, f32) { let (dx, dy) = (w[2] - w[0], w[3] - w[1]); let k = (((p.0 - w[0]) * dx + (p.1 - w[1]) * dy) / (dx * dx + dy * dy).max(1.)).clamp(0., 1.); let q = (w[0] + dx * k, w[1] + dy * k); (q, d2(p, q)) }
