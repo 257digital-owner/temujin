@@ -28,6 +28,11 @@ jobs:
           cargo install wasm-bindgen-cli --version "$V" --locked
           mkdir -p dist && wasm-bindgen --target web --no-typescript --out-name temujin --out-dir dist target/wasm32-unknown-unknown/web/temujin.wasm
           cp web/index.html dist/ && cp -r assets dist/assets
+      - name: Start it in a browser
+        continue-on-error: true
+        run: |
+          pip install playwright && python -m playwright install --with-deps chromium
+          timeout 600 python tools/smoke.py
       - uses: actions/configure-pages@v5
         with: { enablement: true }
       - uses: actions/upload-pages-artifact@v3
