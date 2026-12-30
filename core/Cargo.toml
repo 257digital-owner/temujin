@@ -1,0 +1,13 @@
+[package]
+name = "steppe_core"
+version = "0.1.0"
+edition = "2021"
+description = "Temujin: Wolf of the Steppe - story, rules, scenes and drawing. No dependencies."
+
+[features]
+tools = []
+
+[[bin]]
+name = "probe"
+path = "src/bin/probe.rs"
+required-features = ["tools"]

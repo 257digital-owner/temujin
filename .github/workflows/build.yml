@@ -1,0 +1,47 @@
+name: Build and publish
+on:
+  push: { branches: [main] }
+  workflow_dispatch:
+permissions: { contents: read, pages: write, id-token: write }
+concurrency: { group: pages, cancel-in-progress: true }
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - run: cargo test
+        working-directory: core
+      - run: cargo run --release --features tools -- play 5
+        working-directory: core
+  web:
+    needs: test
+    runs-on: ubuntu-latest
+    environment: { name: github-pages, url: "${{ steps.pages.outputs.page_url }}" }
+    steps:
+      - uses: actions/checkout@v4
+      - run: rustup update stable && rustup default stable && rustup target add wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --profile web --target wasm32-unknown-unknown
+      - name: Bind for the browser
+        run: |
+          V=$(cargo metadata --format-version 1 | jq -r '.packages[] | select(.name=="wasm-bindgen") | .version' | head -1)
+          cargo install wasm-bindgen-cli --version "$V" --locked
+          mkdir -p dist && wasm-bindgen --target web --no-typescript --out-name temujin --out-dir dist target/wasm32-unknown-unknown/web/temujin.wasm
+          cp web/index.html dist/ && cp -r assets dist/assets
+      - uses: actions/configure-pages@v5
+        with: { enablement: true }
+      - uses: actions/upload-pages-artifact@v3
+        with: { path: dist }
+      - id: pages
+        uses: actions/deploy-pages@v4
+  windows:
+    needs: test
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: Swatinem/rust-cache@v2
+      - run: cargo build --release
+      - run: mkdir out; cp target/release/temujin.exe out/; cp -r assets out/assets
+        shell: bash
+      - uses: actions/upload-artifact@v4
+        with: { name: temujin-windows, path: out }

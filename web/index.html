@@ -1,0 +1,15 @@
+<!DOCTYPE html><html lang="en"><head><meta charset="utf-8"><title>Temujin: Wolf of the Steppe</title>
+<meta name="viewport" content="width=device-width,initial-scale=1,user-scalable=no">
+<style>html,body{margin:0;height:100%;background:#2A2622;color:#EDE6D6;font:18px/1.5 Georgia,serif;overflow:hidden;touch-action:none}#wrap{position:fixed;inset:0}canvas{outline:0;display:block}#load{position:fixed;inset:0;display:grid;place-content:center;text-align:center;gap:12px;pointer-events:none}#load h1{margin:0;font-size:44px;line-height:1.05}#bar{height:6px;background:#4A3524;width:240px;margin:auto}#bar i{display:block;height:100%;width:0;background:#C9A44A}</style></head>
+<body><div id="wrap"><canvas id="game"></canvas></div><div id="load"><h1>Temujin</h1><div id="note">Saddling the horses</div><div id="bar"><i></i></div></div>
+<script>
+// browsers keep sound asleep until the first touch or key
+{const all=[],A=self.AudioContext;if(A)self.AudioContext=new Proxy(A,{construct(t,a){const c=new t(...a);all.push(c);return c}});const wake=()=>all.forEach(c=>c.state==='suspended'&&c.resume());for(const e of['pointerdown','touchend','keydown'])addEventListener(e,wake)}
+</script>
+<script type="module">
+import init from './temujin.js';
+const note=document.getElementById('note'),bar=document.querySelector('#bar i');
+try{const r=await fetch('./temujin_bg.wasm');if(!r.ok)throw Error(r.status);const parts=[],rd=r.body.getReader(),size=+r.headers.get('Content-Length')||0;let n=0;for(;;){const{done,value}=await rd.read();if(done)break;parts.push(value);n+=value.length;note.textContent=`Loading the game: ${(n/1048576).toFixed(1)} MB`;if(size)bar.style.width=Math.min(100,n/size*100)+'%'}
+note.textContent='Unrolling the maps';setTimeout(()=>document.getElementById('load').remove(),1500);await init({module_or_path:new Response(new Blob(parts),{headers:{'Content-Type':'application/wasm'}})})}
+catch(e){if(!String(e).includes('Using exceptions for control flow')){note.textContent='The game could not start in this browser. '+e}}
+</script></body></html>
