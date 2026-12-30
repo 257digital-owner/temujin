@@ -12,3 +12,20 @@ fn t(l: i32, f: i32, k: i32) -> Tale { Tale { loyalty: Some(l), fear: Some(f), k
 #[test] fn save_survives_a_reload() { let mut s = State::default(); s.begin(0, "1-1"); s.t.flag("kindness ally"); s.t.log.push(("1-1".into(), "You said \"yes\" \u{2014} once.".into())); s.finish(0); assert_eq!(State::load(&s.save()).unwrap(), s); assert!(State::load("{broken").is_none()) }
 #[test] fn no_numbers_reach_the_player_in_the_chronicle() { fn walk(j: &J) { for o in j.g("o").a() { assert!(!o.g("j").s().is_empty()); assert!(!o.g("j").s().chars().any(|c| c.is_ascii_digit())); assert!(!o.g("r").a().is_empty()); for s in o.g("s").a() { walk(s) } } } for m in Game::new(None).missions() { for s in m.g("steps").a() { walk(s) } } }
 #[test] fn every_picture_the_story_names_exists() { let g = Game::new(None); for m in g.missions() { assert!(g.d.a.id(&format!("maps/{}", m.g("map").s())).is_some(), "{}", m.g("id").s()) } for (n, c) in g.st.g("CAST").o() { let s = c.g("sheet").s(); assert!(s == "hero" || g.d.a.id(&format!("sprites/{s}")).is_some(), "{n}") } }
+
+#[test] fn nobody_walks_on_water_or_through_a_tent() {
+    use steppe_core::scene::{Ctl, Scene};
+    let st: &'static J = Box::leak(Box::new(J::parse(STORY).unwrap()));
+    let tale = Tale::default();
+    for m in Game::new(None).missions() {
+        for a in 0..24 {
+            let mut s = Scene::new(st, m, &tale, "hero_temujin_boy");
+            let t = a as f32 * std::f32::consts::TAU / 24.;
+            for _ in 0..600 {
+                s.update(1. / 30., Ctl { mx: t.cos(), my: t.sin(), act: false }, st, &tale);
+                let me = (s.me.x, s.me.y);
+                assert!(!s.wet(me) && !s.hard(me, 6.), "{} heading {a}: stood on blocked ground at {me:?}", m.g("id").s());
+            }
+        }
+    }
+}

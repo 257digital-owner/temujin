@@ -15,7 +15,7 @@ pub enum Ev { Snd(&'static str), Caught, Fell, Done }
 
 struct Goal { j: &'static J, kind: &'static str, pts: Vec<P>, i: usize, t: f32, hold: f32, spawn: f32, fails: u32, start: P, r: f32, mark: usize }
 pub struct Scene {
-    pub w: f32, pub h: f32, map: &'static J, key: String, bio: String, pub time: String, fx: String, blocks: Vec<(f32, f32, f32)>, walls: Vec<[f32; 4]>, water: Vec<Vec<P>>, zone: [f32; 4], grid: Vec<bool>, gw: usize, gh: usize,
+    pub w: f32, pub h: f32, map: &'static J, key: String, bio: String, pub time: String, fx: String, blocks: Vec<(f32, f32, f32)>, walls: Vec<[f32; 4]>, water: Vec<Vec<P>>, decks: Vec<Vec<P>>, rocks: Vec<Vec<P>>, zone: [f32; 4], grid: Vec<bool>, gw: usize, gh: usize,
     pub me: Ent, pub ents: Vec<Ent>, fxs: Vec<Fx>, hide: Vec<(f32, f32, f32)>, fires: Vec<P>, embers: Vec<P>, goal: Option<Goal>, pub bow: bool, slow: bool, mounted: bool, hurt: f32, calm_t: f32, seen: f32, pub t: f32, cam: P, zoom: f32, seed: u32, act: usize,
     pub hint: Option<&'static str>, boy: bool, shake: f32, glints: Vec<P>, motes: Vec<(f32, f32, f32)>,
     hills: Vec<[f32; 5]>, field: Vec<Vec<f32>>, pub high: bool,
@@ -24,7 +24,7 @@ pub struct Scene {
 impl Scene {
     pub fn new(story: &'static J, m: &'static J, tale: &Tale, hero_sheet: &str) -> Scene {
         let key = m.g("map").s(); let act = m.g("id").s().chars().next().and_then(|c| c.to_digit(10)).unwrap_or(1) as usize;
-        let mut s = Scene { w: 1800., h: 1200., map: story.g("MAPS").g(key), key: key.into(), bio: String::new(), time: String::new(), fx: String::new(), blocks: vec![], walls: vec![], water: vec![], zone: [0.; 4], grid: vec![], gw: 0, gh: 0,
+        let mut s = Scene { w: 1800., h: 1200., map: story.g("MAPS").g(key), key: key.into(), bio: String::new(), time: String::new(), fx: String::new(), blocks: vec![], walls: vec![], water: vec![], decks: vec![], rocks: vec![], zone: [0.; 4], grid: vec![], gw: 0, gh: 0,
             me: Ent { name: "me".into(), sheet: hero_sheet.into(), hp: 6, max: 6, size: 1., face: (1., 0.), right: true, ..Default::default() }, ents: vec![], fxs: vec![], hide: vec![], fires: vec![], embers: vec![], goal: None, bow: m.g("bow").on(), slow: m.g("slow").on(), mounted: false, hurt: 0., calm_t: 0., seen: -1., t: 0., cam: (0., 0.), zoom: 0., seed: 77, act, hint: None, boy: m.g("hero").s() == "boy", shake: 0., glints: vec![], motes: vec![], hills: vec![], field: vec![], high: false };
         s.set_map(story, key, m.g("zone")); if m.has("time") { s.time = m.g("time").s().into() } if m.has("fx") { s.fx = m.g("fx").s().into() }
         let p = s.pt(m.g("start")); (s.me.x, s.me.y) = p; s.unstick_me(); s.cam = p; s.npcs(story, m.g("npc")); for p in m.g("props").a() { if p.i(0).s() == "fire" { let q = s.pc(p.i(1).f(), p.i(2).f()); s.fires.push(q) } } let _ = tale; s
@@ -34,7 +34,8 @@ impl Scene {
         self.bio = m.g("bio").s().into(); self.time = m.g("time").s().into(); self.fx = m.g("fx").s().into(); let (w, h) = (self.w, self.h);
         self.blocks = m.g("blocks").a().iter().map(|b| (b.i(0).f() / 100. * w, b.i(1).f() / 100. * h, b.i(2).f() / 100. * w)).collect();
         self.walls = m.g("walls").a().iter().map(|b| [b.i(0).f() / 100. * w, b.i(1).f() / 100. * h, b.i(2).f() / 100. * w, b.i(3).f() / 100. * h]).collect();
-        self.water = m.g("water").a().iter().map(|p| p.a().iter().map(|q| (q.i(0).f() / 100. * w, q.i(1).f() / 100. * h)).collect()).collect();
+        let polys = |k: &str| -> Vec<Vec<P>> { m.g(k).a().iter().map(|p| p.a().iter().map(|q| (q.i(0).f() / 100. * w, q.i(1).f() / 100. * h)).collect()).collect() };
+        self.water = polys("water"); self.decks = polys("decks"); self.rocks = polys("solid");
         self.hills = m.g("hills").a().iter().map(|b| [b.i(0).f() / 100. * w, b.i(1).f() / 100. * h, b.i(2).f() / 100. * w, b.i(3).f() / 100. * h, b.i(4).f()]).collect(); self.field.clear();
         self.hide.clear(); self.fires.clear(); self.embers.clear(); self.set_zone(zone); if key == "map_03_feast_camp" { self.embers.push((w * 0.5, h * 0.515)) } if key == "map_05_outcast_camp" { self.embers.push((w * 0.311, h * 0.39)); self.embers.push((w * 0.698, h * 0.585)) } if key == "map_04_clan_fort" { self.embers.push((w * 0.459, h * 0.345)); self.embers.push((w * 0.71, h * 0.482)) } if key == "map_02_winter_camp" { self.fires.push((w * 0.447, h * 0.655)) }
         self.glints.clear(); 
@@ -58,9 +59,24 @@ impl Scene {
     fn pc(&self, x: f32, y: f32) -> P { (x / 100. * self.w, y / 100. * self.h) }
     fn pt(&self, j: &J) -> P { self.pc(j.i(0).f(), j.i(1).f()) }
     fn solid(&self, p: P, r: f32) -> bool {
-        p.0 < self.zone[0] || p.1 < self.zone[1] || p.0 > self.zone[2] || p.1 > self.zone[3] || self.blocks.iter().any(|b| d2(p, (b.0, b.1)) < b.2 * 0.86 + r) || self.walls.iter().any(|w| seg(p, w).1 < r + 8.)
+        p.0 < self.zone[0] || p.1 < self.zone[1] || p.0 > self.zone[2] || p.1 > self.zone[3] || self.blocks.iter().any(|b| d2(p, (b.0, b.1)) < b.2 * 0.86 + r) || self.walls.iter().any(|w| seg(p, w).1 < r + 8.) || self.hard(p, r.min(20.))
     }
-    pub fn wet(&self, p: P) -> bool { self.water.iter().any(|q| { let mut c = false; let mut j = q.len() - 1; for i in 0..q.len() { if (q[i].1 > p.1) != (q[j].1 > p.1) && p.0 < (q[j].0 - q[i].0) * (p.1 - q[i].1) / (q[j].1 - q[i].1) + q[i].0 { c = !c } j = i } c }) }
+    pub fn wet(&self, p: P) -> bool { self.water.iter().any(|q| inside(p, q)) && !self.decks.iter().any(|q| inside(p, q)) }
+    /// Water, tents, tables and the like, with `r` of room kept around the feet. A dock or bridge is dry ground.
+    pub fn hard(&self, p: P, r: f32) -> bool {
+        let near = |q: &Vec<P>, r: f32| inside(p, q) || (0..q.len()).any(|i| { let (a, b) = (q[i], q[(i + 1) % q.len()]); seg(p, &[a.0, a.1, b.0, b.1]).1 < r });
+        self.rocks.iter().any(|q| near(q, r)) || (!self.decks.iter().any(|q| inside(p, q)) && self.water.iter().any(|q| near(q, r * 0.6)))
+    }
+    /// Move towards `to`, sliding along whatever is in the way.
+    fn slide(&self, from: P, to: P) -> P {
+        if !self.hard(to, 11.) || self.hard(from, 11.) { return to }
+        let (x, y) = ((to.0, from.1), (from.0, to.1)); let (dx, dy) = ((to.0 - from.0).abs(), (to.1 - from.1).abs()); let order = if dx > dy { [x, y] } else { [y, x] };
+        if let Some(q) = order.into_iter().find(|q| d2(*q, from) > 0.2 && !self.hard(*q, 11.)) { return q }
+        // head-on against a slanted bank: try a little to either side
+        let (l, a) = (d2(from, to), (to.1 - from.1).atan2(to.0 - from.0));
+        for t in [0.6f32, -0.6, 1.1, -1.1] { let q = (from.0 + (a + t).cos() * l * 0.8, from.1 + (a + t).sin() * l * 0.8); if !self.hard(q, 11.) { return q } }
+        from
+    }
     /// Pushes a point out of anything solid.
     fn settle(&self, mut p: P) -> P {
         for _ in 0..3 { for b in &self.blocks { let r = b.2 * 0.86 + 14.; let d = d2(p, (b.0, b.1)); if d < r { let k = if d < 1. { (1., 0.) } else { ((p.0 - b.0) / d, (p.1 - b.1) / d) }; p = (b.0 + k.0 * r, b.1 + k.1 * r) } }
@@ -133,7 +149,7 @@ impl Scene {
         let mut out = vec![]; self.t += dt; self.hurt -= dt; self.calm_t += dt; self.shake = (self.shake - dt * 3.).max(0.); self.hint = None;
         // ---- the player
         let l = c.mx.hypot(c.my); let mut sp = if self.mounted { 330. } else if self.slow { 112. } else { 205. }; if self.wet((self.me.x, self.me.y)) { sp *= 0.6 }
-        if l > 0.12 { sp *= self.grade((self.me.x, self.me.y), (c.mx / l, c.my / l)); let k = l.min(1.) / l; let q = self.settle((self.me.x + c.mx * k * sp * dt, self.me.y + c.my * k * sp * dt)); (self.me.x, self.me.y) = q; self.me.face = (c.mx / l, c.my / l); self.me.step += dt; if c.mx.abs() > 0.2 * l { self.me.right = c.mx > 0. } self.me.dir = dir(c.mx, c.my) } else { self.me.step = 0. }
+        if l > 0.12 { sp *= self.grade((self.me.x, self.me.y), (c.mx / l, c.my / l)); let k = l.min(1.) / l; let from = (self.me.x, self.me.y); let q = self.slide(from, self.settle((from.0 + c.mx * k * sp * dt, from.1 + c.my * k * sp * dt))); (self.me.x, self.me.y) = q; self.me.face = (c.mx / l, c.my / l); self.me.step += dt; if c.mx.abs() > 0.2 * l { self.me.right = c.mx > 0. } self.me.dir = dir(c.mx, c.my) } else { self.me.step = 0. }
         self.me.ride = self.mounted; self.me.cd -= dt; self.me.flash -= dt; tick(&mut self.me, dt); if self.calm_t > 3.5 && self.me.hp < self.me.max { self.me.hp += 1; self.calm_t = 2.2 }
         let me = (self.me.x, self.me.y);
         // ---- strike: blade when close, bow when far
@@ -165,7 +181,7 @@ impl Scene {
             else if e.flee { if let Some(g) = &self.goal { let n = g.pts.len().max(1); let to = g.pts[e.ri % n]; if d2(at, to) < 30. { e.ri += 1 } let tire = (1. - (g.t - 9.).max(0.) * 0.05).max(0.5); let v = if d2(at, me) > 420. { e.sp * 0.72 } else { e.sp }; go = Some((to, v * tire)) } }
             else if e.ally && !foes.is_empty() { if let Some(&n) = foes.iter().min_by(|&&a, &&b| d2(at, (self.ents[a].x, self.ents[a].y)).total_cmp(&d2(at, (self.ents[b].x, self.ents[b].y)))) { let q = (self.ents[n].x, self.ents[n].y); let d = d2(at, q); if d < 78. { e.face = ((q.0 - at.0) / d.max(1.), (q.1 - at.1) / d.max(1.)); if e.cd <= 0. { e.cd = 1.5; e.atk = 0.001; let u = e.face; self.fxs.push(Fx { k: 1, x: at.0 + u.0 * 42., y: at.1 - 44. + u.1 * 40., vx: u.0, vy: u.1, t: 0., life: 0.2, tgt: 0 }); if self.ents[n].dead == 0. && self.ents[n].hp > 0 { self.wound(n, 1, u, &mut out) } } } else { go = Some((q, 165.)) } } }
             else if e.follow { let d = d2(at, me); let k = 78. + (i % 3) as f32 * 26.; if d > k { go = Some((me, if d > 260. { sp.max(210.) * 1.12 } else { sp.max(150.) * 0.96 })) } if d > 1100. { let q = self.free((me.0 - 60., me.1 + 30.)); (e.x, e.y) = q } }
-            if let Some((to, v)) = go { e.wt -= if e.route.is_empty() { dt } else { 0. }; if e.wt <= 0. || d2(at, e.way) < 14. || !e.route.is_empty() { e.way = self.way(at, to); if e.route.is_empty() { e.wt = 0.3 } } let (dx, dy) = (e.way.0 - at.0, e.way.1 - at.1); let d = dx.hypot(dy).max(1.); let v = v * if e.flee { 1. } else { self.grade(at, (dx / d, dy / d)) }; let mv = (v * dt).min(d); let q = self.settle((at.0 + dx / d * mv, at.1 + dy / d * mv)); (e.x, e.y) = q; e.face = (dx / d, dy / d); e.step += dt } else { e.step = 0. }
+            if let Some((to, v)) = go { e.wt -= if e.route.is_empty() { dt } else { 0. }; if e.wt <= 0. || d2(at, e.way) < 14. || !e.route.is_empty() { e.way = self.way(at, to); if e.route.is_empty() { e.wt = 0.3 } } let (dx, dy) = (e.way.0 - at.0, e.way.1 - at.1); let d = dx.hypot(dy).max(1.); let v = v * if e.flee { 1. } else { self.grade(at, (dx / d, dy / d)) }; let mv = (v * dt).min(d); let q = self.slide(at, self.settle((at.0 + dx / d * mv, at.1 + dy / d * mv))); (e.x, e.y) = q; e.face = (dx / d, dy / d); e.step += dt } else { e.step = 0. }
             if e.face.0.abs() > 0.15 { e.right = e.face.0 > 0. } e.dir = dir(e.face.0, e.face.1); self.ents[i] = e
         }
         for i in 0..self.ents.len() { for j in 0..i { let (a, b) = (&self.ents[i], &self.ents[j]); if a.dead > 0. || b.dead > 0. || a.horse || b.horse || (!a.foe && !a.follow && !b.foe && !b.follow) { continue } let d = d2((a.x, a.y), (b.x, b.y)); if d < 42. && d > 0.1 { let k = (42. - d) * 0.5 * (dt * 9.).min(1.); let u = ((a.x - b.x) / d * k, (a.y - b.y) / d * k); if a.foe || a.follow { self.ents[i].x += u.0; self.ents[i].y += u.1 } if self.ents[j].foe || self.ents[j].follow { self.ents[j].x -= u.0; self.ents[j].y -= u.1 } } } }
@@ -187,7 +203,7 @@ impl Scene {
         if done { self.ents.retain(|e| !e.foe || e.dead > 0.); for e in &mut self.ents { if e.flee { e.flee = false; e.sp = 150.; e.ride = false } } self.hide.clear(); out.push(Ev::Done) } self.goal = Some(g); out
     }
     fn wound(&mut self, i: usize, n: i32, u: P, out: &mut Vec<Ev>) {
-        let e = &mut self.ents[i]; if e.dead > 0. || e.sheet.is_empty() && !e.beast { return } e.hp -= n; e.flash = 0.16; e.wind = 0.; e.cd = e.cd.max(0.35); let k = if e.boss { 8. } else { 24. }; let (q, x, y) = ((e.x + u.0 * k, e.y + u.1 * k), e.x, e.y); if e.hp <= 0 { e.dead = 0.01 } let q = self.settle(q); self.ents[i].x = q.0; self.ents[i].y = q.1; out.push(Ev::Snd("hit"));
+        let e = &mut self.ents[i]; if e.dead > 0. || e.sheet.is_empty() && !e.beast { return } e.hp -= n; e.flash = 0.16; e.wind = 0.; e.cd = e.cd.max(0.35); let k = if e.boss { 8. } else { 24. }; let (q, x, y) = ((e.x + u.0 * k, e.y + u.1 * k), e.x, e.y); if e.hp <= 0 { e.dead = 0.01 } let q = self.slide((x, y), self.settle(q)); self.ents[i].x = q.0; self.ents[i].y = q.1; out.push(Ev::Snd("hit"));
         for a in 0..7 { let t = a as f32 * 0.9 + self.t; self.fxs.push(Fx { k: 2, x, y: y - 48., vx: u.0 * 130. + t.cos() * 110., vy: u.1 * 90. + t.sin() * 90. - 90., t: 0., life: 0.42, tgt: 0 }) }
     }
 
@@ -266,6 +282,7 @@ impl Scene {
     }
 }
 fn tick(e: &mut Ent, dt: f32) { if e.atk > 0. { e.atk += dt; if e.atk > 0.24 { e.atk = 0. } } }
+fn inside(p: P, q: &[P]) -> bool { let mut c = false; if q.is_empty() { return c } let mut j = q.len() - 1; for i in 0..q.len() { if (q[i].1 > p.1) != (q[j].1 > p.1) && p.0 < (q[j].0 - q[i].0) * (p.1 - q[i].1) / (q[j].1 - q[i].1) + q[i].0 { c = !c } j = i } c }
 fn night_time(t: &str) -> bool { t == "night" }
 fn body(d: &mut Draw, e: &Ent, q: P, z: f32, tall: f32, c: Col, moving: bool) {
     let sh = [0., 0., 0., 0.55 * c[3]]; let step = if moving { e.step } else { 0. }; let side = if e.right { 1. } else { -1. };
